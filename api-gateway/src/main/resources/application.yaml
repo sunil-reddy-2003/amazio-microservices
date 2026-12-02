@@ -34,22 +34,6 @@ spring:
               predicates:
                 - Path=/api/v1/inventory/**
 
-          cors:
-            configurations:
-              '[/ **]':
-                allowedOrigins:
-                  - "http://localhost:5173"
-                  - "https://amazio-frontend.vercel.app"
-                allowedMethods:
-                  - GET
-                  - POST
-                  - PUT
-                  - DELETE
-                  - OPTIONS
-                allowedHeaders:
-                  - Authorization
-                  - Content-Type
-                allowCredentials: true
 
 jwt:
   access:
