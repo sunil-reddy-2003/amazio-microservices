@@ -42,6 +42,16 @@ jwt:
       time: ${JWT_ACCESS_EXPIRATION}
     secret:
       password: ${JWT_ACCESS_SECRET}
+  refresh:
+    expiration:
+      time: ${JWT_REFRESH_EXPIRATION:604800000}
+    secret:
+      password: ${JWT_REFRESH_SECRET}
+
+app:
+  cookie:
+    secure: ${COOKIE_SECURE:false}
+    same-site: ${COOKIE_SAME_SITE:Lax}
 
 management:
   endpoints:

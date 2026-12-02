@@ -28,9 +28,16 @@ public class JwtService {
     @Value("${jwt.access.secret.password}")
     private String secretPassword;
 
+    @Getter
+    @Value("${jwt.refresh.expiration.time}")
+    private long refreshExpirationTime;
 
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(secretPassword);
+    @Value("${jwt.refresh.secret.password}")
+    private String refreshSecretPassword;
+
+
+    private SecretKey getSigningKey(String secret) {
+        byte[] keyBytes = Decoders.BASE64.decode(secret);
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
@@ -40,18 +47,41 @@ public class JwtService {
 
         return Jwts.builder()
                 .setSubject(user.getEmail())
+                .claim("tokenType", "access")
                 .claim("userId", user.getUserId().toString())
                 .claim("role", user.getUserRole().name())
                 .setIssuedAt(new Date(now))
                 .setExpiration(new Date(now + expirationTime))
-                .signWith(getSigningKey())
+                .signWith(getSigningKey(secretPassword))
+                .compact();
+    }
+
+    public String generateRefreshToken(User user) {
+        long now = System.currentTimeMillis();
+
+        return Jwts.builder()
+                .setId(UUID.randomUUID().toString()) // Unique ID for every token
+                .setSubject(user.getEmail())
+                .claim("tokenType", "refresh")
+                .claim("userId", user.getUserId().toString())
+                .setIssuedAt(new Date(now))
+                .setExpiration(new Date(now + refreshExpirationTime))
+                .signWith(getSigningKey(refreshSecretPassword))
                 .compact();
     }
 
     public Claims extractAllClaims(String token) {
 
         return Jwts.parserBuilder()
-                .setSigningKey(getSigningKey())
+                .setSigningKey(getSigningKey(secretPassword))
+                .build()
+                .parseClaimsJws(token)
+                .getBody();
+    }
+
+    public Claims extractRefreshClaims(String token) {
+        return Jwts.parserBuilder()
+                .setSigningKey(getSigningKey(refreshSecretPassword))
                 .build()
                 .parseClaimsJws(token)
                 .getBody();
@@ -76,6 +106,25 @@ public class JwtService {
         } catch (Exception exception) {
             return false;
         }
+    }
+
+    public boolean validateRefreshToken(String token) {
+        try {
+            extractRefreshClaims(token);
+            return true;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public UUID extractRefreshUserId(String token) {
+        return UUID.fromString(
+                extractRefreshClaims(token).get("userId", String.class)
+        );
+    }
+
+    public String extractRefreshEmail(String token) {
+        return extractRefreshClaims(token).getSubject();
     }
 
 }

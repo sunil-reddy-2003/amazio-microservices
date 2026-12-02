@@ -1,11 +1,14 @@
 package com.amazio.user_service.service;
 
+import com.amazio.user_service.dto.AuthenticationResult;
+import com.amazio.user_service.entity.RefreshToken;
 import com.amazio.user_service.entity.User;
 import com.amazio.user_service.enums.UserEventType;
 import com.amazio.user_service.enums.UserRole;
 import com.amazio.user_service.exception.AccessDeniedException;
 import com.amazio.user_service.exception.UserNotFoundException;
 import com.amazio.user_service.kafka.UserEventProducer;
+import com.amazio.user_service.repository.RefreshTokenRepo;
 import com.amazio.user_service.repository.UserRepo;
 import com.amazio.user_service.security.jwt.JwtService;
 import com.amazio.user_service.dto.LoginRequestDto;
@@ -16,6 +19,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -25,20 +31,24 @@ public class AuthenticationService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final UserEventProducer userEventProducer;
+    private final RefreshTokenRepo refreshTokenRepo;
 
-    public LoginResponseDto authenticateCustomer(
+    @Transactional
+    public AuthenticationResult authenticateCustomer(
             LoginRequestDto request
     ) {
         return authenticate(request, UserRole.CUSTOMER);
     }
 
-    public LoginResponseDto authenticateAdmin(
+    @Transactional
+    public AuthenticationResult authenticateAdmin(
             LoginRequestDto request
     ) {
         return authenticate(request, UserRole.ADMIN);
     }
 
-    private LoginResponseDto authenticate(
+    @Transactional
+    private AuthenticationResult authenticate(
             LoginRequestDto request,
             UserRole expectedRole
     ) {
@@ -79,6 +89,22 @@ public class AuthenticationService {
         }
 
         String token = jwtService.generateJwtToken(user);
+        String refreshToken = jwtService.generateRefreshToken(user);
+
+// Remove previous refresh tokens for this user.
+        refreshTokenRepo.deleteByUserId(user.getUserId());
+
+// Save the new refresh token.
+        RefreshToken savedRefreshToken = RefreshToken.builder()
+                .userId(user.getUserId())
+                .token(refreshToken)
+                .expiryDate(Instant.now().plusMillis(
+                        jwtService.getRefreshExpirationTime()
+                ))
+                .revoked(false)
+                .build();
+
+        refreshTokenRepo.save(savedRefreshToken);
 
         userEventProducer.publishUserEvent(
                 user.getUserId(),
@@ -89,7 +115,7 @@ public class AuthenticationService {
                 "User logged in successfully"
         );
 
-        return new LoginResponseDto(
+        LoginResponseDto response = new LoginResponseDto(
                 token,
                 "Bearer",
                 jwtService.getExpirationTime(),
@@ -100,6 +126,8 @@ public class AuthenticationService {
                 user.getMobile(),
                 user.getUserRole().name()
         );
+
+        return new AuthenticationResult(response, refreshToken);
     }
 
 }
